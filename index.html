@@ -130,19 +130,23 @@ function linkFor(gameId, role) {
   return base + "#" + gameId + "-" + (role === "A" ? "a" : "b");
 }
 function storageKey(gameId) { return "ttt_board_" + gameId; }
-function loadCachedBoard(gameId) {
+function loadCachedState(gameId) {
   try {
     const raw = localStorage.getItem(storageKey(gameId));
-    if (raw) { const b = JSON.parse(raw); if (Array.isArray(b) && b.length === 9) return b; }
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (s && Array.isArray(s.board) && s.board.length === 9) return { board: s.board, version: s.version || 0 };
+    }
   } catch (e) {}
   return null;
 }
-function saveCachedBoard(gameId, board) {
-  try { localStorage.setItem(storageKey(gameId), JSON.stringify(board)); } catch (e) {}
+function saveCachedState(gameId, board, version) {
+  try { localStorage.setItem(storageKey(gameId), JSON.stringify({ board, version })); } catch (e) {}
 }
 
 let current = null; // { gameId, myRole }
 let board = emptyBoard();
+let version = 0; // increments on every move/reset; only a higher version ever overwrites local state
 let room = null;
 let moveAction = null;
 let connectedPeers = 0;
@@ -158,20 +162,23 @@ function connect(gameId) {
   room = joinRoom({ appId: APP_ID }, gameId);
   moveAction = room.makeAction("move");
   moveAction.onMessage((data) => {
-    if (data && Array.isArray(data.board)) {
+    if (data && Array.isArray(data.board) && typeof data.version === "number" && data.version > version) {
       board = data.board;
-      saveCachedBoard(gameId, board);
+      version = data.version;
+      saveCachedState(gameId, board, version);
       render();
     }
   });
   room.onPeerJoin((peerId) => {
     connectedPeers++;
     setConnText();
-    moveAction.send({ board }, { target: peerId }); // send current state to the newcomer
+    render();
+    moveAction.send({ board, version }, { target: peerId }); // send current state to the newcomer; only applied if newer
   });
   room.onPeerLeave(() => {
     connectedPeers = Math.max(0, connectedPeers - 1);
     setConnText();
+    render();
   });
   setConnText();
 }
@@ -185,17 +192,19 @@ function loadFromHash() {
   const parsed = parseHash();
   if (!parsed) { showView("home"); return; }
   current = parsed;
-  const cached = loadCachedBoard(parsed.gameId);
-  board = cached || emptyBoard();
+  const cached = loadCachedState(parsed.gameId);
+  board = cached ? cached.board : emptyBoard();
+  version = cached ? cached.version : 0;
   connect(parsed.gameId);
   render();
 }
 
 function broadcastMove(newBoard) {
   board = newBoard;
-  saveCachedBoard(current.gameId, newBoard);
+  version++;
+  saveCachedState(current.gameId, board, version);
   render();
-  if (moveAction) { try { moveAction.send({ board: newBoard }); } catch (e) {} }
+  if (moveAction) { try { moveAction.send({ board, version }); } catch (e) {} }
 }
 
 function render() {
