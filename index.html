@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jogo da Velha de Natal: Papai Noel vs Rena</title>
+<style>
+  :root {
+    --bg1: #7f1d1d;
+    --bg2: #0f3b22;
+    --card: #0b2a1a;
+    --card-border: #b91c1c;
+    --text: #fef9f2;
+    --muted: #d6c8a8;
+    --accent: #fbbf24;
+    --win: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; min-height: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: linear-gradient(135deg, var(--bg1), var(--bg2));
+    color: var(--text);
+  }
+  body { display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .wrap { width: 100%; max-width: 420px; }
+  h1 { text-align: center; font-size: 1.5rem; margin: 0 0 4px; }
+  .subtitle { text-align: center; color: var(--muted); font-size: 0.9rem; margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 16px; padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); }
+  .btn { display: block; width: 100%; padding: 14px; border-radius: 10px; border: none; font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: 12px; transition: transform 0.08s ease; }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary { background: var(--accent); color: #7f1d1d; }
+  .btn-secondary { background: transparent; color: var(--text); border: 1px solid var(--card-border); }
+  .link-row { display: flex; gap: 8px; margin-top: 12px; }
+  .link-row input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--card-border); background: #111827; color: var(--text); font-size: 0.8rem; }
+  .link-row button { padding: 10px 14px; border-radius: 8px; border: none; background: var(--accent); color: #7f1d1d; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .status { text-align: center; font-size: 1.05rem; font-weight: 600; margin-bottom: 8px; min-height: 1.4em; }
+  .conn { text-align: center; color: var(--muted); font-size: 0.8rem; margin-bottom: 16px; }
+  .players { display: flex; justify-content: center; gap: 24px; margin-bottom: 18px; font-size: 0.85rem; color: var(--muted); }
+  .player-chip { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 20px; border: 1px solid var(--card-border); }
+  .player-chip.active { border-color: var(--accent); color: var(--text); background: rgba(251,191,36,0.12); }
+  .player-chip .mark { font-size: 1.1rem; }
+  .board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; aspect-ratio: 1; }
+  .cell { background: #111827; border: 1px solid var(--card-border); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 2.6rem; cursor: pointer; user-select: none; transition: background 0.15s ease; }
+  .cell:hover:not(.filled):not(.disabled) { background: #1f2937; }
+  .cell.filled, .cell.disabled { cursor: default; }
+  .cell.win { background: rgba(52, 211, 153, 0.15); border-color: var(--win); }
+  .hidden { display: none !important; }
+  .center-text { text-align: center; color: var(--muted); font-size: 0.9rem; }
+  .error-box { text-align: center; color: #fca5a5; font-size: 0.85rem; margin: -8px 0 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎅 Jogo da Velha 🦌</h1>
+  <p class="subtitle">Edição de Natal — em tempo real, sem login</p>
+  <div class="card">
+
+    <div id="view-home">
+      <p class="center-text">Crie uma partida e mande o link pra outra pessoa jogar com você, em tempo real.</p>
+      <button class="btn btn-primary" id="btn-create">Começar partida</button>
+    </div>
+
+    <div id="view-game" class="hidden">
+      <div class="status" id="status-text">—</div>
+      <p class="conn" id="conn-text"></p>
+      <div class="players">
+        <div class="player-chip" id="chip-a"><span class="mark">🎅</span><span>papai noel</span></div>
+        <div class="player-chip" id="chip-b"><span class="mark">🦌</span><span>rena</span></div>
+      </div>
+      <div class="board" id="board"></div>
+      <button class="btn btn-primary hidden" id="btn-rematch">Jogar de novo</button>
+      <div class="link-row" id="link-row" style="margin-top:16px;">
+        <input type="text" id="game-link" readonly>
+        <button id="btn-copy-game">Copiar</button>
+      </div>
+      <button class="btn btn-secondary" id="btn-leave">Começar outro jogo</button>
+    </div>
+
+  </div>
+</div>
+
+<script type="module">
+import { joinRoom } from 'https://esm.run/trystero';
+
+const APP_ID = 'natal-jogo-da-velha-biancaReindeer-2026';
+const ANIMAL = { A: "🎅", B: "🦌" };
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+
+function showView(name) {
+  document.getElementById("view-home").classList.toggle("hidden", name !== "home");
+  document.getElementById("view-game").classList.toggle("hidden", name !== "game");
+}
+function emptyBoard() { return [0,0,0,0,0,0,0,0,0]; }
+function randomId() {
+  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let out = "";
+  for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+function checkResult(board) {
+  for (const [a,b,c] of LINES) {
+    if (board[a] && board[a] === board[b] && board[b] === board[c]) {
+      return { winner: board[a] === 1 ? "A" : "B", line: [a,b,c] };
+    }
+  }
+  if (board.every(c => c)) return { winner: null, line: null, draw: true };
+  return null;
+}
+function copyToClipboard(text, btn) {
+  const original = btn.textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    btn.textContent = "Copiado!";
+    setTimeout(() => { btn.textContent = original; }, 1500);
+  }).catch(() => {
+    btn.textContent = "Selecione e copie";
+    setTimeout(() => { btn.textContent = original; }, 1500);
+  });
+}
+
+// --- URL: #<gameId>-a (Papai Noel / host) or #<gameId>-b (Rena / guest) ---
+function parseHash() {
+  const h = location.hash.replace(/^#/, "");
+  const m = /^([a-z0-9]{8})-([ab])$/.exec(h);
+  if (!m) return null;
+  return { gameId: m[1], myRole: m[2] === "a" ? "A" : "B" };
+}
+function linkFor(gameId, role) {
+  const base = location.href.split("#")[0];
+  return base + "#" + gameId + "-" + (role === "A" ? "a" : "b");
+}
+function storageKey(gameId) { return "ttt_board_" + gameId; }
+function loadCachedBoard(gameId) {
+  try {
+    const raw = localStorage.getItem(storageKey(gameId));
+    if (raw) { const b = JSON.parse(raw); if (Array.isArray(b) && b.length === 9) return b; }
+  } catch (e) {}
+  return null;
+}
+function saveCachedBoard(gameId, board) {
+  try { localStorage.setItem(storageKey(gameId), JSON.stringify(board)); } catch (e) {}
+}
+
+let current = null; // { gameId, myRole }
+let board = emptyBoard();
+let room = null;
+let moveAction = null;
+let connectedPeers = 0;
+
+function setConnText() {
+  const el = document.getElementById("conn-text");
+  el.textContent = connectedPeers > 0 ? "🟢 conectado em tempo real" : "🟡 esperando a outra pessoa abrir o link";
+}
+
+function connect(gameId) {
+  if (room) { try { room.leave(); } catch (e) {} room = null; }
+  connectedPeers = 0;
+  room = joinRoom({ appId: APP_ID }, gameId);
+  moveAction = room.makeAction("move");
+  moveAction.onMessage((data) => {
+    if (data && Array.isArray(data.board)) {
+      board = data.board;
+      saveCachedBoard(gameId, board);
+      render();
+    }
+  });
+  room.onPeerJoin((peerId) => {
+    connectedPeers++;
+    setConnText();
+    moveAction.send({ board }, { target: peerId }); // send current state to the newcomer
+  });
+  room.onPeerLeave(() => {
+    connectedPeers = Math.max(0, connectedPeers - 1);
+    setConnText();
+  });
+  setConnText();
+}
+
+function startNewGame() {
+  const gameId = randomId();
+  location.hash = gameId + "-a";
+}
+
+function loadFromHash() {
+  const parsed = parseHash();
+  if (!parsed) { showView("home"); return; }
+  current = parsed;
+  const cached = loadCachedBoard(parsed.gameId);
+  board = cached || emptyBoard();
+  connect(parsed.gameId);
+  render();
+}
+
+function broadcastMove(newBoard) {
+  board = newBoard;
+  saveCachedBoard(current.gameId, newBoard);
+  render();
+  if (moveAction) { try { moveAction.send({ board: newBoard }); } catch (e) {} }
+}
+
+function render() {
+  if (!current) return;
+  showView("game");
+  const result = checkResult(board);
+  const filled = board.filter(c => c).length;
+  const toMove = filled % 2 === 0 ? "A" : "B";
+
+  document.getElementById("game-link").value = linkFor(current.gameId, current.myRole === "A" ? "B" : "A");
+  document.getElementById("link-row").classList.toggle("hidden", connectedPeers > 0);
+
+  document.getElementById("chip-a").classList.toggle("active", !result && toMove === "A");
+  document.getElementById("chip-b").classList.toggle("active", !result && toMove === "B");
+
+  const statusEl = document.getElementById("status-text");
+  const rematchBtn = document.getElementById("btn-rematch");
+  if (result) {
+    if (result.draw) statusEl.textContent = "Empate! 🤝";
+    else if (result.winner === current.myRole) statusEl.textContent = "Você venceu! 🎉";
+    else statusEl.textContent = ANIMAL[result.winner] + " venceu a partida!";
+    rematchBtn.classList.remove("hidden");
+  } else {
+    rematchBtn.classList.add("hidden");
+    statusEl.textContent = toMove === current.myRole ? "Sua vez (" + ANIMAL[current.myRole] + ")" : "Vez do outro jogador";
+  }
+
+  const boardEl = document.getElementById("board");
+  boardEl.innerHTML = "";
+  const winSet = result && result.line ? new Set(result.line) : new Set();
+  board.forEach((cell, i) => {
+    const div = document.createElement("div");
+    div.className = "cell";
+    if (cell) div.classList.add("filled");
+    if (winSet.has(i)) div.classList.add("win");
+    const canPlay = !result && !cell && toMove === current.myRole;
+    if (!canPlay) div.classList.add("disabled");
+    if (cell === 1) div.textContent = ANIMAL.A;
+    else if (cell === 2) div.textContent = ANIMAL.B;
+    div.addEventListener("click", () => playMove(i));
+    boardEl.appendChild(div);
+  });
+}
+
+function playMove(index) {
+  if (!current) return;
+  const result = checkResult(board);
+  const filled = board.filter(c => c).length;
+  const toMove = filled % 2 === 0 ? "A" : "B";
+  if (result || board[index] || toMove !== current.myRole) return;
+  const newBoard = board.slice();
+  newBoard[index] = current.myRole === "A" ? 1 : 2;
+  broadcastMove(newBoard);
+}
+
+document.getElementById("btn-create").addEventListener("click", startNewGame);
+document.getElementById("btn-rematch").addEventListener("click", () => broadcastMove(emptyBoard()));
+document.getElementById("btn-leave").addEventListener("click", () => {
+  current = null;
+  if (room) { try { room.leave(); } catch (e) {} room = null; }
+  history.replaceState(null, "", location.pathname + location.search);
+  showView("home");
+});
+document.getElementById("btn-copy-game").addEventListener("click", function () {
+  copyToClipboard(document.getElementById("game-link").value, this);
+});
+
+window.addEventListener("hashchange", loadFromHash);
+loadFromHash();
+</script>
+</body>
+</html>
